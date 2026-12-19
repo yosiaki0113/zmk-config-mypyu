@@ -26,7 +26,7 @@
         x-codes = <INPUT_REL_X>;
         y-codes = <INPUT_REL_Y>;
         scale-multiplier = <1>;
-        scale-divisor = <80>;
+        scale-divisor = <16>;
         rotation-degrees = <0>;
         xy-to-scroll-enabled;
         y-invert;
