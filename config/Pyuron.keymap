@@ -1,5 +1,6 @@
 #include <behaviors.dtsi>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <dt-bindings/zmk/input_transform.h>
 #include <dt-bindings/zmk/bt.h>
 #include <dt-bindings/zmk/keys.h>
 #include <dt-bindings/zmk/pointing.h>
@@ -29,6 +30,7 @@
         scale-divisor = <16>;
         rotation-degrees = <0>;
         xy-to-scroll-enabled;
+        x-invert;
         y-invert;
         track-remainders;
         temp-layer-transparent-behavior = <&trans>;
@@ -46,6 +48,7 @@
         scale-multiplier = <1>;
         scale-divisor = <1>;
         rotation-degrees = <0>;
+        y-invert;
         track-remainders;
         temp-layer-enabled;
         temp-layer = <MOUSE>;
@@ -263,9 +266,9 @@
 };
 
 &trackball_listener_L {
-    input-processors = <&trackball_rip_L>;
+    input-processors = <&zip_xy_transform (INPUT_TRANSFORM_XY_SWAP)>, <&trackball_rip_L>;
 };
 
 &trackball_listener_R {
-    input-processors = <&trackball_rip_R>;
+    input-processors = <&zip_xy_transform (INPUT_TRANSFORM_XY_SWAP)>, <&trackball_rip_R>;
 };
