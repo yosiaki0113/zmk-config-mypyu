@@ -1,0 +1,8 @@
+config PYURON_RUNTIME_LAYER_LED
+    bool "Enable runtime-configurable per-layer RGB LED indicator"
+    depends on ZMK_CUSTOM_SETTINGS
+    select LED
+    help
+      Controls the onboard RGB LED per active layer with live runtime
+      configuration over ZMK Studio custom settings (cormoran_custom_settings).
+      Supports OFF (0), blink-on-layer-change (1, no always-on), and solid (2).
