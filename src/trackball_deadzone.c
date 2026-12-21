@@ -14,7 +14,6 @@
 
 #define DT_DRV_COMPAT pyuron_input_processor_deadzone
 
-#include <stdlib.h>
 #include <string.h>
 #include <zephyr/device.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
@@ -121,6 +120,10 @@ struct pyuron_dz_data {
     bool awake;
 };
 
+static inline int32_t dz_abs(int32_t v) {
+    return v < 0 ? -v : v;
+}
+
 static int pyuron_dz_handle_event(const struct device *dev, struct input_event *event,
                                   uint32_t param1, uint32_t param2,
                                   struct zmk_input_processor_state *state) {
@@ -163,7 +166,7 @@ static int pyuron_dz_handle_event(const struct device *dev, struct input_event *
         data->accum_y += event->value;
     }
 
-    int32_t dist = abs(data->accum_x) + abs(data->accum_y);
+    int32_t dist = dz_abs(data->accum_x) + dz_abs(data->accum_y);
     if (dist < threshold) {
         return ZMK_INPUT_PROC_STOP;
     }

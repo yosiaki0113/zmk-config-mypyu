@@ -12,3 +12,6 @@ properties:
     type: int
     required: true
     description: Trackball index (0 = left ball, 1 = right ball)
+  track-remainders:
+    type: boolean
+    description: Unused; required by ZMK_INPUT_PROCESSOR_ENTRY_AT_IDX
