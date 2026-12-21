@@ -6,3 +6,12 @@ config PYURON_RUNTIME_LAYER_LED
       Controls the onboard RGB LED per active layer with live runtime
       configuration over ZMK Studio custom settings (cormoran_custom_settings).
       Supports OFF (0), blink-on-layer-change (1, no always-on), and solid (2).
+
+config PYURON_BATTERY_STUDIO_RPC
+    bool "Report battery levels over ZMK Studio custom RPC"
+    depends on ZMK_STUDIO_RPC && ZMK_BATTERY_REPORTING
+    default n
+    help
+      Adds the custom Studio RPC subsystem "pyuron_batt", which returns the
+      central's battery level and each split peripheral's level, so a tool
+      connected over USB can show them. Enable it on the central half only.
