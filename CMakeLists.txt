@@ -5,3 +5,7 @@ endif()
 if(CONFIG_PYURON_BATTERY_STUDIO_RPC)
     target_sources(app PRIVATE src/battery_studio_rpc.c)
 endif()
+
+if(CONFIG_PYURON_TRACKBALL_DEADZONE)
+    target_sources(app PRIVATE src/trackball_deadzone.c)
+endif()

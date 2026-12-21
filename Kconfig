@@ -15,3 +15,12 @@ config PYURON_BATTERY_STUDIO_RPC
       Adds the custom Studio RPC subsystem "pyuron_batt", which returns the
       central's battery level and each split peripheral's level, so a tool
       connected over USB can show them. Enable it on the central half only.
+
+config PYURON_TRACKBALL_DEADZONE
+    bool "Enable runtime-configurable trackball deadzone input processor"
+    depends on ZMK_CUSTOM_SETTINGS && INPUT
+    help
+      Filters small accidental trackball movements below a live-configurable
+      count threshold before downstream input processors (including auto-mouse
+      layer activation) receive them. Exposed via cormoran_custom_settings
+      under subsystem "pyuron_dz" (dz_l, dz_r).
