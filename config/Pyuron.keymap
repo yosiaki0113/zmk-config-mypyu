@@ -165,6 +165,30 @@
         };
     };
 
+    behaviors {
+        ball_mode_L: ball_mode_L {
+            compatible = "pyuron,behavior-ball-mode-toggle";
+            #binding-cells = <0>;
+            display-name = "L-BALL Mode";
+            processor-name = "L-BALL";
+            scroll-scale-multiplier = <1>;
+            scroll-scale-divisor = <16>;
+            cursor-scale-multiplier = <1>;
+            cursor-scale-divisor = <1>;
+        };
+
+        ball_mode_R: ball_mode_R {
+            compatible = "pyuron,behavior-ball-mode-toggle";
+            #binding-cells = <0>;
+            display-name = "R-BALL Mode";
+            processor-name = "R-BALL";
+            scroll-scale-multiplier = <1>;
+            scroll-scale-divisor = <16>;
+            cursor-scale-multiplier = <1>;
+            cursor-scale-divisor = <1>;
+        };
+    };
+
     macros {
         to_layer_0: to_layer_0 {
             compatible = "zmk,behavior-macro-one-param";

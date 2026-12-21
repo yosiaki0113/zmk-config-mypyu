@@ -9,3 +9,7 @@ endif()
 if(CONFIG_PYURON_TRACKBALL_DEADZONE)
     target_sources(app PRIVATE src/trackball_deadzone.c)
 endif()
+
+if(CONFIG_PYURON_BALL_MODE_TOGGLE)
+    target_sources(app PRIVATE src/behavior_ball_mode_toggle.c)
+endif()

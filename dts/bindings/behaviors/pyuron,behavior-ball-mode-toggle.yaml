@@ -1,0 +1,27 @@
+description: Pyuron hold-to-toggle trackball Cursor/Scroll mode behavior
+
+compatible: "pyuron,behavior-ball-mode-toggle"
+
+include: zero_param.yaml
+
+properties:
+  processor-name:
+    type: string
+    required: true
+    description: Target runtime input processor label (e.g. "L-BALL" or "R-BALL")
+  scroll-scale-multiplier:
+    type: int
+    default: 1
+    description: Temporary scale multiplier when switched to scroll mode
+  scroll-scale-divisor:
+    type: int
+    default: 16
+    description: Temporary scale divisor when switched to scroll mode (slower scroll)
+  cursor-scale-multiplier:
+    type: int
+    default: 1
+    description: Temporary scale multiplier when switched to cursor mode
+  cursor-scale-divisor:
+    type: int
+    default: 1
+    description: Temporary scale divisor when switched to cursor mode (standard speed)

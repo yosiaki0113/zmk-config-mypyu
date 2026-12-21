@@ -24,3 +24,11 @@ config PYURON_TRACKBALL_DEADZONE
       count threshold before downstream input processors (including auto-mouse
       layer activation) receive them. Exposed via cormoran_custom_settings
       under subsystem "pyuron_dz" (dz_l, dz_r).
+
+config PYURON_BALL_MODE_TOGGLE
+    bool "Enable hold-to-toggle trackball Cursor/Scroll mode behavior"
+    depends on ZMK_RUNTIME_INPUT_PROCESSOR
+    help
+      Adds behaviors that temporarily flip a trackball between Cursor and
+      Scroll mode while held (with slower scroll speed and standard cursor
+      speed), restoring persistent settings on release.
