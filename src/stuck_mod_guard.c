@@ -49,7 +49,7 @@ static void clear_stuck_modifiers(void) {
     }
     zmk_hid_implicit_modifiers_release();
     zmk_hid_masked_modifiers_clear();
-    zmk_endpoints_send_report(HID_USAGE_KEY);
+    zmk_endpoint_send_report(HID_USAGE_KEY);
 }
 
 static void stuck_mod_work_handler(struct k_work *work) {
