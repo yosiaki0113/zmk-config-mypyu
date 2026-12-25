@@ -32,3 +32,10 @@ config PYURON_BALL_MODE_TOGGLE
       Adds behaviors that temporarily flip a trackball between Cursor and
       Scroll mode while held (with slower scroll speed and standard cursor
       speed), restoring persistent settings on release.
+
+config PYURON_STUCK_MOD_GUARD
+    bool "Enable automatic stuck-modifier recovery guard"
+    help
+      Clears any leaked explicit/implicit HID modifiers (e.g. stuck Ctrl)
+      after 10 seconds of no key events or on idle/sleep, and sends a clean
+      keyboard HID report to the host.

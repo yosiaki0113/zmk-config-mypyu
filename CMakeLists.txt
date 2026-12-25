@@ -13,3 +13,7 @@ endif()
 if(CONFIG_PYURON_BALL_MODE_TOGGLE)
     target_sources(app PRIVATE src/behavior_ball_mode_toggle.c)
 endif()
+
+if(CONFIG_PYURON_STUCK_MOD_GUARD)
+    target_sources(app PRIVATE src/stuck_mod_guard.c)
+endif()
