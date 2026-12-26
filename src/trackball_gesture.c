@@ -12,12 +12,14 @@
  *   3: Up
  *   4: Clockwise (CW)
  *   5: Counter-Clockwise (CCW)
+ *   6: Left-Right (Left then immediately Right)
+ *   7: Right-Left (Right then immediately Left)
  *
  * Keeping the gesture key held lets you chain multiple gestures in a row.
  *
  * Exposes live-editable bindings via cormoran_custom_settings ("pyuron_gest"):
- *   - "gest_l" (BYTES, 24B): 6 x uint32_le ZMK HID usage keycodes for L-BALL
- *   - "gest_r" (BYTES, 24B): 6 x uint32_le ZMK HID usage keycodes for R-BALL
+ *   - "gest_l" (BYTES, 32B): 8 x uint32_le ZMK HID usage keycodes for L-BALL
+ *   - "gest_r" (BYTES, 32B): 8 x uint32_le ZMK HID usage keycodes for R-BALL
  *   - "thresh" (INT32): 10..200 counts minimum travel threshold (default 40)
  *
  * Event-driven only (zero background timers when idle -> 0 uA idle power impact).
@@ -47,7 +49,7 @@
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
 #define PYURON_GEST_SUBSYSTEM_ID "pyuron_gest"
-#define PYURON_GEST_COUNT 6
+#define PYURON_GEST_COUNT 8
 #define PYURON_GEST_BLOB_LEN (PYURON_GEST_COUNT * 4)
 #define PYURON_GEST_STOP_DELAY_MS 140
 
@@ -58,6 +60,8 @@ enum pyuron_gesture_id {
     GEST_UP = 3,
     GEST_CW = 4,
     GEST_CCW = 5,
+    GEST_LR = 6,
+    GEST_RL = 7,
 };
 
 #if IS_ENABLED(CONFIG_ZMK_STUDIO_RPC)
@@ -78,7 +82,8 @@ ZMK_RPC_CUSTOM_SUBSYSTEM(pyuron_gest, &pyuron_gest_meta, pyuron_gest_rpc_dummy);
 ZMK_CUSTOM_SETTING_DEFINE(pyuron_gest_l_setting, PYURON_GEST_SUBSYSTEM_ID, "gest_l",
                           ZMK_CUSTOM_SETTING_VALUE_TYPE_BYTES,
                           ZMK_CUSTOM_SETTING_VALUE_BYTES(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+                                                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                                         0, 0, 0, 0, 0, 0, 0, 0),
                           ZMK_CUSTOM_SETTING_CONFIDENTIALITY_RPC_PUBLIC,
                           ZMK_CUSTOM_SETTING_PERMISSION_UNSECURE,
                           ZMK_CUSTOM_SETTING_PERMISSION_UNSECURE,
@@ -87,7 +92,8 @@ ZMK_CUSTOM_SETTING_DEFINE(pyuron_gest_l_setting, PYURON_GEST_SUBSYSTEM_ID, "gest
 ZMK_CUSTOM_SETTING_DEFINE(pyuron_gest_r_setting, PYURON_GEST_SUBSYSTEM_ID, "gest_r",
                           ZMK_CUSTOM_SETTING_VALUE_TYPE_BYTES,
                           ZMK_CUSTOM_SETTING_VALUE_BYTES(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+                                                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                                         0, 0, 0, 0, 0, 0, 0, 0),
                           ZMK_CUSTOM_SETTING_CONFIDENTIALITY_RPC_PUBLIC,
                           ZMK_CUSTOM_SETTING_PERMISSION_UNSECURE,
                           ZMK_CUSTOM_SETTING_PERMISSION_UNSECURE,
@@ -107,8 +113,15 @@ static int32_t gest_threshold = 40;
 struct gesture_snapshot {
     int32_t pos_x;
     int32_t pos_y;
+    int32_t min_x;
+    int32_t max_x;
+    int32_t min_y;
+    int32_t max_y;
+    int32_t travel_x;
+    int32_t travel_y;
     int32_t path_len;
     int64_t signed_area2;
+    int8_t first_x_dir;
     struct zmk_behavior_binding_event event;
 };
 
@@ -117,13 +130,51 @@ struct gesture_tracker {
     bool active;
     int32_t pos_x;
     int32_t pos_y;
+    int32_t min_x;
+    int32_t max_x;
+    int32_t min_y;
+    int32_t max_y;
+    int32_t travel_x;
+    int32_t travel_y;
     int32_t path_len;
     int64_t signed_area2;
+    int8_t first_x_dir;
     struct zmk_behavior_binding_event event;
     struct k_work_delayable stop_work;
 };
 
 static struct gesture_tracker trackers[2];
+
+static inline void reset_tracker_accum(struct gesture_tracker *tr) {
+    tr->pos_x = 0;
+    tr->pos_y = 0;
+    tr->min_x = 0;
+    tr->max_x = 0;
+    tr->min_y = 0;
+    tr->max_y = 0;
+    tr->travel_x = 0;
+    tr->travel_y = 0;
+    tr->path_len = 0;
+    tr->signed_area2 = 0;
+    tr->first_x_dir = 0;
+}
+
+static inline void capture_tracker_snapshot(const struct gesture_tracker *tr,
+                                            struct gesture_snapshot *sn,
+                                            struct zmk_behavior_binding_event ev) {
+    sn->pos_x = tr->pos_x;
+    sn->pos_y = tr->pos_y;
+    sn->min_x = tr->min_x;
+    sn->max_x = tr->max_x;
+    sn->min_y = tr->min_y;
+    sn->max_y = tr->max_y;
+    sn->travel_x = tr->travel_x;
+    sn->travel_y = tr->travel_y;
+    sn->path_len = tr->path_len;
+    sn->signed_area2 = tr->signed_area2;
+    sn->first_x_dir = tr->first_x_dir;
+    sn->event = ev;
+}
 
 static inline int32_t g_abs32(int32_t v) { return v < 0 ? -v : v; }
 static inline int64_t g_abs64(int64_t v) { return v < 0 ? -v : v; }
@@ -132,6 +183,22 @@ static int classify_gesture(uint8_t idx, const struct gesture_snapshot *sn) {
     int32_t th = gest_threshold;
     if (sn->path_len < th) {
         return -1;
+    }
+
+    int32_t leg_th = (th * 3) / 4;
+    if (leg_th < 10) {
+        leg_th = 10;
+    }
+
+    /* Horizontal back-and-forth: Left->Right or Right->Left */
+    int32_t span_y = sn->max_y - sn->min_y;
+    if (sn->travel_x >= sn->travel_y * 2 && span_y * 2 <= sn->travel_x) {
+        if (sn->first_x_dir < 0 && (-sn->min_x) >= leg_th && (sn->pos_x - sn->min_x) >= leg_th) {
+            return GEST_LR;
+        }
+        if (sn->first_x_dir > 0 && sn->max_x >= leg_th && (sn->max_x - sn->pos_x) >= leg_th) {
+            return GEST_RL;
+        }
     }
 
     int32_t abs_x = g_abs32(sn->pos_x);
@@ -181,16 +248,9 @@ static void gest_stop_work_handler(struct k_work *work) {
 
     unsigned int key = irq_lock();
     if (tr->active && tr->path_len > 0) {
-        sn.pos_x = tr->pos_x;
-        sn.pos_y = tr->pos_y;
-        sn.path_len = tr->path_len;
-        sn.signed_area2 = tr->signed_area2;
-        sn.event = tr->event;
+        capture_tracker_snapshot(tr, &sn, tr->event);
         /* Reset accumulator so user can chain another gesture while still holding the key */
-        tr->pos_x = 0;
-        tr->pos_y = 0;
-        tr->path_len = 0;
-        tr->signed_area2 = 0;
+        reset_tracker_accum(tr);
         should_fire = true;
     }
     irq_unlock(key);
@@ -215,15 +275,19 @@ static void load_gest_settings_into_ram(void) {
     struct zmk_custom_setting_value val;
 
     if (zmk_custom_setting_read_by_key(PYURON_GEST_SUBSYSTEM_ID, "gest_l", &val) == 0 &&
-        val.type == ZMK_CUSTOM_SETTING_VALUE_TYPE_BYTES && val.size >= PYURON_GEST_BLOB_LEN) {
-        for (int i = 0; i < PYURON_GEST_COUNT; i++) {
+        val.type == ZMK_CUSTOM_SETTING_VALUE_TYPE_BYTES && val.size >= 4) {
+        int count = MIN(PYURON_GEST_COUNT, (int)(val.size / 4));
+        memset(gest_keycodes[0], 0, sizeof(gest_keycodes[0]));
+        for (int i = 0; i < count; i++) {
             gest_keycodes[0][i] = sys_get_le32(&val.bytes_value[i * 4]);
         }
     }
 
     if (zmk_custom_setting_read_by_key(PYURON_GEST_SUBSYSTEM_ID, "gest_r", &val) == 0 &&
-        val.type == ZMK_CUSTOM_SETTING_VALUE_TYPE_BYTES && val.size >= PYURON_GEST_BLOB_LEN) {
-        for (int i = 0; i < PYURON_GEST_COUNT; i++) {
+        val.type == ZMK_CUSTOM_SETTING_VALUE_TYPE_BYTES && val.size >= 4) {
+        int count = MIN(PYURON_GEST_COUNT, (int)(val.size / 4));
+        memset(gest_keycodes[1], 0, sizeof(gest_keycodes[1]));
+        for (int i = 0; i < count; i++) {
             gest_keycodes[1][i] = sys_get_le32(&val.bytes_value[i * 4]);
         }
     }
@@ -303,6 +367,18 @@ static int pyuron_gest_handle_event(const struct device *dev, struct input_event
     int32_t prev_y = tr->pos_y;
     tr->pos_x += dx;
     tr->pos_y += dy;
+    if (tr->pos_x < tr->min_x) tr->min_x = tr->pos_x;
+    if (tr->pos_x > tr->max_x) tr->max_x = tr->pos_x;
+    if (tr->pos_y < tr->min_y) tr->min_y = tr->pos_y;
+    if (tr->pos_y > tr->max_y) tr->max_y = tr->pos_y;
+    tr->travel_x += g_abs32(dx);
+    tr->travel_y += g_abs32(dy);
+    if (tr->first_x_dir == 0) {
+        int32_t leg_th = (gest_threshold * 3) / 4;
+        if (leg_th < 10) leg_th = 10;
+        if (tr->pos_x <= -leg_th) tr->first_x_dir = -1;
+        else if (tr->pos_x >= leg_th) tr->first_x_dir = 1;
+    }
     tr->signed_area2 += (int64_t)prev_x * (int64_t)tr->pos_y - (int64_t)prev_y * (int64_t)tr->pos_x;
     tr->path_len += g_abs32(dx) + g_abs32(dy);
     irq_unlock(key);
@@ -349,10 +425,7 @@ static int on_gest_pressed(struct zmk_behavior_binding *binding,
 
     k_work_cancel_delayable(&tr->stop_work);
     unsigned int key = irq_lock();
-    tr->pos_x = 0;
-    tr->pos_y = 0;
-    tr->path_len = 0;
-    tr->signed_area2 = 0;
+    reset_tracker_accum(tr);
     tr->event = event;
     tr->active = true;
     irq_unlock(key);
@@ -373,18 +446,11 @@ static int on_gest_released(struct zmk_behavior_binding *binding,
 
     unsigned int key = irq_lock();
     if (tr->active && tr->path_len > 0) {
-        sn.pos_x = tr->pos_x;
-        sn.pos_y = tr->pos_y;
-        sn.path_len = tr->path_len;
-        sn.signed_area2 = tr->signed_area2;
-        sn.event = event;
+        capture_tracker_snapshot(tr, &sn, event);
         should_fire = true;
     }
     tr->active = false;
-    tr->pos_x = 0;
-    tr->pos_y = 0;
-    tr->path_len = 0;
-    tr->signed_area2 = 0;
+    reset_tracker_accum(tr);
     irq_unlock(key);
 
     if (should_fire) {
@@ -434,10 +500,7 @@ static int on_gest_param_pressed(struct zmk_behavior_binding *binding,
 
     k_work_cancel_delayable(&tr->stop_work);
     unsigned int key = irq_lock();
-    tr->pos_x = 0;
-    tr->pos_y = 0;
-    tr->path_len = 0;
-    tr->signed_area2 = 0;
+    reset_tracker_accum(tr);
     tr->event = event;
     tr->active = true;
     irq_unlock(key);
@@ -456,18 +519,11 @@ static int on_gest_param_released(struct zmk_behavior_binding *binding,
 
     unsigned int key = irq_lock();
     if (tr->active && tr->path_len > 0) {
-        sn.pos_x = tr->pos_x;
-        sn.pos_y = tr->pos_y;
-        sn.path_len = tr->path_len;
-        sn.signed_area2 = tr->signed_area2;
-        sn.event = event;
+        capture_tracker_snapshot(tr, &sn, event);
         should_fire = true;
     }
     tr->active = false;
-    tr->pos_x = 0;
-    tr->pos_y = 0;
-    tr->path_len = 0;
-    tr->signed_area2 = 0;
+    reset_tracker_accum(tr);
     irq_unlock(key);
 
     if (should_fire) {
