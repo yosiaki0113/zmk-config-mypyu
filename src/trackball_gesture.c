@@ -180,6 +180,7 @@ static inline int32_t g_abs32(int32_t v) { return v < 0 ? -v : v; }
 static inline int64_t g_abs64(int64_t v) { return v < 0 ? -v : v; }
 
 static int classify_gesture(uint8_t idx, const struct gesture_snapshot *sn) {
+    ARG_UNUSED(idx);
     int32_t th = gest_threshold;
     if (sn->path_len < th) {
         return -1;
@@ -209,8 +210,7 @@ static int classify_gesture(uint8_t idx, const struct gesture_snapshot *sn) {
     /* Circular arc / rotation: significant swept area and curved path */
     int64_t area_thresh = (int64_t)sn->path_len * (int64_t)th / 3;
     if (sn->path_len >= th * 2 && abs_area > area_thresh && net_dist * 4 < sn->path_len * 3) {
-        bool is_cw = (idx == 0) ? (sn->signed_area2 < 0) : (sn->signed_area2 > 0);
-        return is_cw ? GEST_CW : GEST_CCW;
+        return sn->signed_area2 > 0 ? GEST_CW : GEST_CCW;
     }
 
     if (abs_x >= abs_y) {

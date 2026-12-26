@@ -24,7 +24,6 @@
         #input-processor-cells = <0>;
         ball-index = <0>;
         invert-x;
-        invert-y;
     };
 
     trackball_gest_R: trackball_gest_R {
