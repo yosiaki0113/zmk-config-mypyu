@@ -128,7 +128,7 @@ static struct gesture_tracker trackers[2];
 static inline int32_t g_abs32(int32_t v) { return v < 0 ? -v : v; }
 static inline int64_t g_abs64(int64_t v) { return v < 0 ? -v : v; }
 
-static int classify_gesture(const struct gesture_snapshot *sn) {
+static int classify_gesture(uint8_t idx, const struct gesture_snapshot *sn) {
     int32_t th = gest_threshold;
     if (sn->path_len < th) {
         return -1;
@@ -142,7 +142,8 @@ static int classify_gesture(const struct gesture_snapshot *sn) {
     /* Circular arc / rotation: significant swept area and curved path */
     int64_t area_thresh = (int64_t)sn->path_len * (int64_t)th / 3;
     if (sn->path_len >= th * 2 && abs_area > area_thresh && net_dist * 4 < sn->path_len * 3) {
-        return sn->signed_area2 > 0 ? GEST_CW : GEST_CCW;
+        bool is_cw = (idx == 0) ? (sn->signed_area2 < 0) : (sn->signed_area2 > 0);
+        return is_cw ? GEST_CW : GEST_CCW;
     }
 
     if (abs_x >= abs_y) {
@@ -152,7 +153,7 @@ static int classify_gesture(const struct gesture_snapshot *sn) {
 }
 
 static void fire_gesture_if_ready(uint8_t idx, const struct gesture_snapshot *sn) {
-    int gid = classify_gesture(sn);
+    int gid = classify_gesture(idx, sn);
     if (gid < 0 || gid >= PYURON_GEST_COUNT) {
         return;
     }
@@ -421,3 +422,100 @@ static int pyuron_gest_beh_init(const struct device *dev) {
                             &pyuron_gest_beh_api);
 
 DT_INST_FOREACH_STATUS_OKAY(PYURON_GEST_BEH_INST)
+
+/* === 3. 1-Param Hold-to-Gesture Behavior (for Hold-Tap: param1 = 0 L-BALL / 1 R-BALL) === */
+#undef DT_DRV_COMPAT
+#define DT_DRV_COMPAT pyuron_behavior_ball_gesture_param
+
+static int on_gest_param_pressed(struct zmk_behavior_binding *binding,
+                                 struct zmk_behavior_binding_event event) {
+    uint8_t idx = binding->param1 == 1 ? 1 : 0;
+    struct gesture_tracker *tr = &trackers[idx];
+
+    k_work_cancel_delayable(&tr->stop_work);
+    unsigned int key = irq_lock();
+    tr->pos_x = 0;
+    tr->pos_y = 0;
+    tr->path_len = 0;
+    tr->signed_area2 = 0;
+    tr->event = event;
+    tr->active = true;
+    irq_unlock(key);
+    return ZMK_BEHAVIOR_OPAQUE;
+}
+
+static int on_gest_param_released(struct zmk_behavior_binding *binding,
+                                  struct zmk_behavior_binding_event event) {
+    uint8_t idx = binding->param1 == 1 ? 1 : 0;
+    struct gesture_tracker *tr = &trackers[idx];
+
+    k_work_cancel_delayable(&tr->stop_work);
+
+    struct gesture_snapshot sn;
+    bool should_fire = false;
+
+    unsigned int key = irq_lock();
+    if (tr->active && tr->path_len > 0) {
+        sn.pos_x = tr->pos_x;
+        sn.pos_y = tr->pos_y;
+        sn.path_len = tr->path_len;
+        sn.signed_area2 = tr->signed_area2;
+        sn.event = event;
+        should_fire = true;
+    }
+    tr->active = false;
+    tr->pos_x = 0;
+    tr->pos_y = 0;
+    tr->path_len = 0;
+    tr->signed_area2 = 0;
+    irq_unlock(key);
+
+    if (should_fire) {
+        fire_gesture_if_ready(idx, &sn);
+    }
+    return ZMK_BEHAVIOR_OPAQUE;
+}
+
+#if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
+static const struct behavior_parameter_value_metadata gest_param_values[] = {
+    {
+        .display_name = "L-BALL",
+        .type = BEHAVIOR_PARAMETER_VALUE_TYPE_VALUE,
+        .value = 0,
+    },
+    {
+        .display_name = "R-BALL",
+        .type = BEHAVIOR_PARAMETER_VALUE_TYPE_VALUE,
+        .value = 1,
+    },
+};
+
+static const struct behavior_parameter_metadata_set gest_param_metadata_set = {
+    .param1_values = gest_param_values,
+    .param1_values_len = ARRAY_SIZE(gest_param_values),
+};
+
+static const struct behavior_parameter_metadata gest_param_metadata = {
+    .sets_len = 1,
+    .sets = &gest_param_metadata_set,
+};
+#endif
+
+static const struct behavior_driver_api pyuron_gest_param_api = {
+    .binding_pressed = on_gest_param_pressed,
+    .binding_released = on_gest_param_released,
+#if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
+    .parameter_metadata = &gest_param_metadata,
+#endif
+};
+
+static int pyuron_gest_param_init(const struct device *dev) {
+    ARG_UNUSED(dev);
+    return 0;
+}
+
+#define PYURON_GEST_PARAM_INST(n)                                                                  \
+    BEHAVIOR_DT_INST_DEFINE(n, pyuron_gest_param_init, NULL, NULL, NULL, POST_KERNEL,              \
+                            CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &pyuron_gest_param_api);
+
+DT_INST_FOREACH_STATUS_OKAY(PYURON_GEST_PARAM_INST)

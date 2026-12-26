@@ -216,6 +216,38 @@
             display-name = "R-BALL Gesture";
             ball-index = <1>;
         };
+
+        ball_mode: ball_mode {
+            compatible = "pyuron,behavior-ball-mode-param";
+            #binding-cells = <1>;
+            display-name = "Ball Mode";
+        };
+
+        ball_gest: ball_gest {
+            compatible = "pyuron,behavior-ball-gesture-param";
+            #binding-cells = <1>;
+            display-name = "Ball Gesture";
+        };
+
+        ht_bmode: ht_bmode {
+            compatible = "zmk,behavior-hold-tap";
+            #binding-cells = <2>;
+            display-name = "Ball Mode Hold-Tap";
+            flavor = "balanced";
+            tapping-term-ms = <200>;
+            quick-tap-ms = <0>;
+            bindings = <&ball_mode>, <&kp>;
+        };
+
+        ht_gest: ht_gest {
+            compatible = "zmk,behavior-hold-tap";
+            #binding-cells = <2>;
+            display-name = "Gesture Hold-Tap";
+            flavor = "balanced";
+            tapping-term-ms = <200>;
+            quick-tap-ms = <0>;
+            bindings = <&ball_gest>, <&kp>;
+        };
     };
 
     macros {

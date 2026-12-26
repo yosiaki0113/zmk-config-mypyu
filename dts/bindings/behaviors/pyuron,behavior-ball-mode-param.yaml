@@ -1,0 +1,5 @@
+description: Pyuron 1-param hold-to-toggle trackball Cursor/Scroll mode behavior (0=L-BALL, 1=R-BALL)
+
+compatible: "pyuron,behavior-ball-mode-param"
+
+include: one_param.yaml

@@ -1,0 +1,5 @@
+description: Pyuron 1-param hold-to-gesture behavior for trackballs (0=L-BALL, 1=R-BALL)
+
+compatible: "pyuron,behavior-ball-gesture-param"
+
+include: one_param.yaml
