@@ -39,3 +39,18 @@ config PYURON_STUCK_MOD_GUARD
       Clears any leaked explicit/implicit HID modifiers (e.g. stuck Ctrl)
       after 10 seconds of no key events or on idle/sleep, and sends a clean
       keyboard HID report to the host.
+
+config PYURON_TRACKBALL_PROFILES
+    bool "Enable separate runtime Cursor and Scroll profiles per trackball"
+    depends on ZMK_CUSTOM_SETTINGS
+    help
+      Stores independent Cursor and Scroll settings (speed, rotation, swap,
+      invert, snap, inertia) for L-BALL and R-BALL under "pyuron_tbprof".
+
+config PYURON_TRACKBALL_GESTURE
+    bool "Enable runtime-configurable 6-way trackball gesture recognition"
+    depends on ZMK_CUSTOM_SETTINGS && INPUT
+    help
+      Recognizes Left, Right, Down, Up, Clockwise, and Counter-Clockwise
+      gestures while holding &ball_gest_L or &ball_gest_R, configurable
+      live via cormoran_custom_settings under "pyuron_gest".

@@ -19,6 +19,21 @@
      * Once flashed, speed scaling, scroll/cursor mode, rotation angle, axis swap/invert,
      * axis snap, inertia scroll, and auto-mouse layer can be edited live in the Web tool!
      */
+    trackball_gest_L: trackball_gest_L {
+        compatible = "pyuron,input-processor-gesture";
+        #input-processor-cells = <0>;
+        ball-index = <0>;
+        invert-x;
+        invert-y;
+    };
+
+    trackball_gest_R: trackball_gest_R {
+        compatible = "pyuron,input-processor-gesture";
+        #input-processor-cells = <0>;
+        ball-index = <1>;
+        invert-y;
+    };
+
     trackball_dz_L: trackball_dz_L {
         compatible = "pyuron,input-processor-deadzone";
         #input-processor-cells = <0>;
@@ -187,6 +202,20 @@
             cursor-scale-multiplier = <1>;
             cursor-scale-divisor = <1>;
         };
+
+        ball_gest_L: ball_gest_L {
+            compatible = "pyuron,behavior-ball-gesture";
+            #binding-cells = <0>;
+            display-name = "L-BALL Gesture";
+            ball-index = <0>;
+        };
+
+        ball_gest_R: ball_gest_R {
+            compatible = "pyuron,behavior-ball-gesture";
+            #binding-cells = <0>;
+            display-name = "R-BALL Gesture";
+            ball-index = <1>;
+        };
     };
 
     macros {
@@ -302,9 +331,9 @@
 };
 
 &trackball_listener_L {
-    input-processors = <&zip_xy_transform (INPUT_TRANSFORM_XY_SWAP)>, <&trackball_dz_L>, <&trackball_rip_L>;
+    input-processors = <&zip_xy_transform (INPUT_TRANSFORM_XY_SWAP)>, <&trackball_gest_L>, <&trackball_dz_L>, <&trackball_rip_L>;
 };
 
 &trackball_listener_R {
-    input-processors = <&zip_xy_transform (INPUT_TRANSFORM_XY_SWAP)>, <&trackball_dz_R>, <&trackball_rip_R>;
+    input-processors = <&zip_xy_transform (INPUT_TRANSFORM_XY_SWAP)>, <&trackball_gest_R>, <&trackball_dz_R>, <&trackball_rip_R>;
 };

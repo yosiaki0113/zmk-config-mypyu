@@ -17,3 +17,11 @@ endif()
 if(CONFIG_PYURON_STUCK_MOD_GUARD)
     target_sources(app PRIVATE src/stuck_mod_guard.c)
 endif()
+
+if(CONFIG_PYURON_TRACKBALL_PROFILES)
+    target_sources(app PRIVATE src/trackball_profiles.c)
+endif()
+
+if(CONFIG_PYURON_TRACKBALL_GESTURE)
+    target_sources(app PRIVATE src/trackball_gesture.c)
+endif()

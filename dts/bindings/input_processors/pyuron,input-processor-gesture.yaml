@@ -1,0 +1,23 @@
+description: Pyuron trackball gesture capture input processor
+
+compatible: "pyuron,input-processor-gesture"
+
+include: base.yaml
+
+properties:
+  "#input-processor-cells":
+    type: int
+    const: 0
+  ball-index:
+    type: int
+    required: true
+    description: Trackball index (0 = left ball, 1 = right ball)
+  invert-x:
+    type: boolean
+    description: Invert X direction for gesture recognition to match screen orientation
+  invert-y:
+    type: boolean
+    description: Invert Y direction for gesture recognition to match screen orientation
+  track-remainders:
+    type: boolean
+    description: Unused; required by ZMK_INPUT_PROCESSOR_ENTRY_AT_IDX
