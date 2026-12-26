@@ -2,8 +2,10 @@
  * Pyuron Trackball Gesture Input Processor & Hold-to-Gesture Behavior
  *
  * While holding &ball_gest_L (ball 0) or &ball_gest_R (ball 1), rolling the
- * corresponding trackball is captured (preventing cursor/scroll output) and
- * classified on release into one of 6 gestures:
+ * corresponding trackball is captured (preventing cursor/scroll output).
+ * As soon as the trackball stops moving (after PYURON_GEST_STOP_DELAY_MS) —
+ * or immediately on key release if flicked quickly — the trajectory is
+ * classified into one of 6 gestures and fires the bound keycode:
  *   0: Left
  *   1: Right
  *   2: Down
@@ -11,18 +13,21 @@
  *   4: Clockwise (CW)
  *   5: Counter-Clockwise (CCW)
  *
+ * Keeping the gesture key held lets you chain multiple gestures in a row.
+ *
  * Exposes live-editable bindings via cormoran_custom_settings ("pyuron_gest"):
  *   - "gest_l" (BYTES, 24B): 6 x uint32_le ZMK HID usage keycodes for L-BALL
  *   - "gest_r" (BYTES, 24B): 6 x uint32_le ZMK HID usage keycodes for R-BALL
  *   - "thresh" (INT32): 10..200 counts minimum travel threshold (default 40)
  *
- * Event-driven only (zero background timers -> 0 uA idle power impact).
+ * Event-driven only (zero background timers when idle -> 0 uA idle power impact).
  */
 
 #include <string.h>
 #include <zephyr/device.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include <zephyr/input/input.h>
+#include <zephyr/irq.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/byteorder.h>
@@ -44,6 +49,7 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define PYURON_GEST_SUBSYSTEM_ID "pyuron_gest"
 #define PYURON_GEST_COUNT 6
 #define PYURON_GEST_BLOB_LEN (PYURON_GEST_COUNT * 4)
+#define PYURON_GEST_STOP_DELAY_MS 140
 
 enum pyuron_gesture_id {
     GEST_LEFT = 0,
@@ -98,18 +104,111 @@ ZMK_CUSTOM_SETTING_DEFINE(pyuron_gest_thresh_setting, PYURON_GEST_SUBSYSTEM_ID, 
 static uint32_t gest_keycodes[2][PYURON_GEST_COUNT] = {{0}, {0}};
 static int32_t gest_threshold = 40;
 
+struct gesture_snapshot {
+    int32_t pos_x;
+    int32_t pos_y;
+    int32_t path_len;
+    int64_t signed_area2;
+    struct zmk_behavior_binding_event event;
+};
+
 struct gesture_tracker {
+    uint8_t ball_index;
     bool active;
     int32_t pos_x;
     int32_t pos_y;
     int32_t path_len;
     int64_t signed_area2;
+    struct zmk_behavior_binding_event event;
+    struct k_work_delayable stop_work;
 };
 
-static struct gesture_tracker trackers[2] = {0};
+static struct gesture_tracker trackers[2];
 
 static inline int32_t g_abs32(int32_t v) { return v < 0 ? -v : v; }
 static inline int64_t g_abs64(int64_t v) { return v < 0 ? -v : v; }
+
+static int classify_gesture(const struct gesture_snapshot *sn) {
+    int32_t th = gest_threshold;
+    if (sn->path_len < th) {
+        return -1;
+    }
+
+    int32_t abs_x = g_abs32(sn->pos_x);
+    int32_t abs_y = g_abs32(sn->pos_y);
+    int32_t net_dist = abs_x + abs_y;
+    int64_t abs_area = g_abs64(sn->signed_area2);
+
+    /* Circular arc / rotation: significant swept area and curved path */
+    int64_t area_thresh = (int64_t)sn->path_len * (int64_t)th / 3;
+    if (sn->path_len >= th * 2 && abs_area > area_thresh && net_dist * 4 < sn->path_len * 3) {
+        return sn->signed_area2 > 0 ? GEST_CW : GEST_CCW;
+    }
+
+    if (abs_x >= abs_y) {
+        return sn->pos_x < 0 ? GEST_LEFT : GEST_RIGHT;
+    }
+    return sn->pos_y > 0 ? GEST_DOWN : GEST_UP;
+}
+
+static void fire_gesture_if_ready(uint8_t idx, const struct gesture_snapshot *sn) {
+    int gid = classify_gesture(sn);
+    if (gid < 0 || gid >= PYURON_GEST_COUNT) {
+        return;
+    }
+    uint32_t kc = gest_keycodes[idx][gid];
+    if (kc == 0) {
+        return;
+    }
+    struct zmk_behavior_binding kp = {
+        .behavior_dev = "key_press",
+        .param1 = kc,
+        .param2 = 0,
+    };
+    struct zmk_behavior_binding_event ev = sn->event;
+    ev.timestamp = k_uptime_get();
+    zmk_behavior_queue_add(&ev, kp, true, 25);
+    zmk_behavior_queue_add(&ev, kp, false, 0);
+}
+
+static void gest_stop_work_handler(struct k_work *work) {
+    struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+    struct gesture_tracker *tr = CONTAINER_OF(dwork, struct gesture_tracker, stop_work);
+
+    struct gesture_snapshot sn;
+    bool should_fire = false;
+
+    unsigned int key = irq_lock();
+    if (tr->active && tr->path_len > 0) {
+        sn.pos_x = tr->pos_x;
+        sn.pos_y = tr->pos_y;
+        sn.path_len = tr->path_len;
+        sn.signed_area2 = tr->signed_area2;
+        sn.event = tr->event;
+        /* Reset accumulator so user can chain another gesture while still holding the key */
+        tr->pos_x = 0;
+        tr->pos_y = 0;
+        tr->path_len = 0;
+        tr->signed_area2 = 0;
+        should_fire = true;
+    }
+    irq_unlock(key);
+
+    if (should_fire) {
+        fire_gesture_if_ready(tr->ball_index, &sn);
+    }
+}
+
+static int gest_trackers_init(void) {
+    for (uint8_t i = 0; i < 2; i++) {
+        trackers[i].ball_index = i;
+        trackers[i].active = false;
+        k_work_init_delayable(&trackers[i].stop_work, gest_stop_work_handler);
+    }
+    return 0;
+}
+
+SYS_INIT(gest_trackers_init, APPLICATION, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT);
 
 static void load_gest_settings_into_ram(void) {
     struct zmk_custom_setting_value val;
@@ -185,7 +284,9 @@ static int pyuron_gest_handle_event(const struct device *dev, struct input_event
     uint8_t idx = cfg->ball_index < 2 ? cfg->ball_index : 0;
     struct gesture_tracker *tr = &trackers[idx];
 
+    unsigned int key = irq_lock();
     if (!tr->active) {
+        irq_unlock(key);
         return ZMK_INPUT_PROC_CONTINUE;
     }
 
@@ -203,7 +304,9 @@ static int pyuron_gest_handle_event(const struct device *dev, struct input_event
     tr->pos_y += dy;
     tr->signed_area2 += (int64_t)prev_x * (int64_t)tr->pos_y - (int64_t)prev_y * (int64_t)tr->pos_x;
     tr->path_len += g_abs32(dx) + g_abs32(dy);
+    irq_unlock(key);
 
+    k_work_reschedule(&tr->stop_work, K_MSEC(PYURON_GEST_STOP_DELAY_MS));
     return ZMK_INPUT_PROC_STOP;
 }
 
@@ -236,41 +339,22 @@ struct pyuron_gest_beh_config {
     uint8_t ball_index;
 };
 
-static int classify_gesture(const struct gesture_tracker *tr) {
-    int32_t th = gest_threshold;
-    if (tr->path_len < th) {
-        return -1;
-    }
-
-    int32_t abs_x = g_abs32(tr->pos_x);
-    int32_t abs_y = g_abs32(tr->pos_y);
-    int32_t net_dist = abs_x + abs_y;
-    int64_t abs_area = g_abs64(tr->signed_area2);
-
-    /* Circular arc / rotation: significant swept area and curved path */
-    int64_t area_thresh = (int64_t)tr->path_len * (int64_t)th / 3;
-    if (tr->path_len >= th * 2 && abs_area > area_thresh && net_dist * 4 < tr->path_len * 3) {
-        return tr->signed_area2 > 0 ? GEST_CW : GEST_CCW;
-    }
-
-    if (abs_x >= abs_y) {
-        return tr->pos_x < 0 ? GEST_LEFT : GEST_RIGHT;
-    }
-    return tr->pos_y > 0 ? GEST_DOWN : GEST_UP;
-}
-
 static int on_gest_pressed(struct zmk_behavior_binding *binding,
                            struct zmk_behavior_binding_event event) {
-    ARG_UNUSED(event);
     const struct device *dev = zmk_behavior_get_binding(binding->behavior_dev);
     const struct pyuron_gest_beh_config *cfg = dev->config;
     uint8_t idx = cfg->ball_index < 2 ? cfg->ball_index : 0;
+    struct gesture_tracker *tr = &trackers[idx];
 
-    trackers[idx].pos_x = 0;
-    trackers[idx].pos_y = 0;
-    trackers[idx].path_len = 0;
-    trackers[idx].signed_area2 = 0;
-    trackers[idx].active = true;
+    k_work_cancel_delayable(&tr->stop_work);
+    unsigned int key = irq_lock();
+    tr->pos_x = 0;
+    tr->pos_y = 0;
+    tr->path_len = 0;
+    tr->signed_area2 = 0;
+    tr->event = event;
+    tr->active = true;
+    irq_unlock(key);
     return ZMK_BEHAVIOR_OPAQUE;
 }
 
@@ -279,25 +363,31 @@ static int on_gest_released(struct zmk_behavior_binding *binding,
     const struct device *dev = zmk_behavior_get_binding(binding->behavior_dev);
     const struct pyuron_gest_beh_config *cfg = dev->config;
     uint8_t idx = cfg->ball_index < 2 ? cfg->ball_index : 0;
+    struct gesture_tracker *tr = &trackers[idx];
 
-    struct gesture_tracker snapshot = trackers[idx];
-    trackers[idx].active = false;
-    if (!snapshot.active) {
-        return ZMK_BEHAVIOR_OPAQUE;
+    k_work_cancel_delayable(&tr->stop_work);
+
+    struct gesture_snapshot sn;
+    bool should_fire = false;
+
+    unsigned int key = irq_lock();
+    if (tr->active && tr->path_len > 0) {
+        sn.pos_x = tr->pos_x;
+        sn.pos_y = tr->pos_y;
+        sn.path_len = tr->path_len;
+        sn.signed_area2 = tr->signed_area2;
+        sn.event = event;
+        should_fire = true;
     }
+    tr->active = false;
+    tr->pos_x = 0;
+    tr->pos_y = 0;
+    tr->path_len = 0;
+    tr->signed_area2 = 0;
+    irq_unlock(key);
 
-    int gid = classify_gesture(&snapshot);
-    if (gid >= 0 && gid < PYURON_GEST_COUNT) {
-        uint32_t kc = gest_keycodes[idx][gid];
-        if (kc != 0) {
-            struct zmk_behavior_binding kp = {
-                .behavior_dev = "key_press",
-                .param1 = kc,
-                .param2 = 0,
-            };
-            zmk_behavior_queue_add(&event, kp, true, 25);
-            zmk_behavior_queue_add(&event, kp, false, 0);
-        }
+    if (should_fire) {
+        fire_gesture_if_ready(idx, &sn);
     }
     return ZMK_BEHAVIOR_OPAQUE;
 }
